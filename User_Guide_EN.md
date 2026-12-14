@@ -1,323 +1,367 @@
-# PPT Translator User Guide (Official v1.5.0)
+# Yeobaek · PPT Translator User Guide (v1.6.0)
 
-> Welcome to the **first official release of PPT Translator** — a local PPT / PDF AI translation tool.
-> It reads PPTX / PPT / PDF files, translates text (e.g. Korean / English) into Simplified Chinese (target language is configurable),
-> lays the translation out at a sensible spot on the page, and exports a new `filename_zh.pptx`. **Your original files are never modified.**
->
-> 💬 Questions, bug reports and feature ideas are welcome on GitHub Issues:
-> **https://github.com/Sanshui258/PPT-Translator-Releases/issues**
-> Please include the log output from the status window (or the newest `logs/` file) to help us diagnose.
+> Windows 10 / 11 64-bit. Interface languages: 中文 / English / 한국어.
+> This guide is rewritten for the current `feature/v1.6.0` interface; old release-note history is no longer included.
 
----
+This tool translates Korean / English (and other languages) into Simplified Chinese (target configurable) for
+PowerPoint, PDF, Word and Hangul (HWP / HWPX) files, and writes new output files. **Your input files are not
+modified unless you enable "move originals into translated".**
 
----
-
-## What's new: everything since v1.2.0 (v1.5.0, mid-October release)
-
-### 1. Word / Hangul document translation (the big one)
-
-- **A whole new document pipeline:** `.docx` / `.hwpx` are rewritten directly in pure Python — **no office suite required**; `.doc` / `.hwp` are converted by your local Word / Hangul, edited, then converted back.
-- **Output format matches the input:** `.doc` in, `.doc` out; `.hwp` in, `.hwp` out. Nothing is force-converted to PPTX.
-- **In-place replacement, no layout work:** translations go back into the original paragraphs; table styles, images, headers/footers and formulas stay untouched.
-- **Optional image reading:** by default each image inside a document gets one multimodal call and the translation is inserted as a new paragraph after it — switchable in the UI.
-- **Its own font-size policy:** the original size is kept by default, optionally unified or scaled to 7/16.
-
-### 2. Brand-new interface (PySide6)
-
-- Rebuilt on **PySide6 with a flat MaterialDark theme**: two-column layout, light/dark themes, every arrow icon drawn in code with zero bitmap assets.
-- Drag & drop, progress and status, model list / connection test, history and the built-in guide all kept and re-arranged.
-- Falls back to the previous Tkinter UI automatically if PySide6 is missing — it always opens.
-
-### 3. Speed and stability
-
-- **Parallel scheduling:** page-level and batch-level concurrency, stitched back in order — noticeably faster in vision mode and on large files.
-- **HTTP 413 fixed:** oversized images are scaled and re-encoded before upload (common with phone photos and big screenshots).
-- **Fixed a Hangul bug** where inserting text near an image cloned the whole table (1 table became 12; 50 paragraphs became 597).
-- Filled in the missing stop / memory-release, split-failure and context-overflow safeguards.
-
-### 4. Tables & layout (accumulated since v1.2.0)
-
-- Tables are translated cell by cell and written back in place — borders, shading and merged cells unchanged.
-- Two-stage background estimation, coordinate-norm placement and reading-order layout: translations no longer pile up at the bottom of the page.
-
-### 5. UI & distribution (accumulated since v1.2.0)
-
-- Upgrades never overwrite `.env` / `cache/` / `reports/` / `logs/` / `input/` / `output/` / `prompts/`.
-- History window (task log + translation memory; search, export, delete).
-- Output-name conflict check (overwrite / rename / cancel) and automatic archiving of inputs into `translated/`.
-- UI in Chinese / English / Korean, including progress, status and errors.
+Feedback / issues: **https://github.com/Sanshui258/PPT-Translator-Releases/issues**
 
 ---
 
-## What's new: everything since v1.1.1 (v1.2.0, October release — historical)
+## 1. Highlights in v1.6.0
 
-### 1. Table translation (the big one)
-
-- **Tables are no longer dropped as a whole.** Filtering used to run single-line rules against the
-  whole table text, so one cell that looked like code or a formula (`x=1`) discarded the entire table.
-  Tables are now extracted one cell per entry and filtered per cell, so only genuine numbers /
-  serial numbers are skipped.
-- **The translation is written back into the original table cells** in Hybrid / Text mode instead of
-  creating floating text boxes: borders, fills, merged cells and font styling stay exactly as they
-  were - the result is the same table in the target language.
-- Cells that need no translation (numbers, serials) keep their original text, and replaced originals
-  are saved to the slide notes.
-- Table cells take part in AI proofreading like any other entry.
-
-### 2. Layout
-
-- **Two-stage background estimation**: the background is estimated and subtracted first (flat white,
-  gradients and large colour blocks no longer confuse it), then text / ink activity is measured on
-  what remains, so blank-block detection is far more reliable.
-- **Candidate order is "left/right of the original first, then above/below"**, and the closest
-  non-overlapping blank block is chosen by coordinate norm.
-- **Box width now hugs the text** (it used to inherit the original's full-page width, which pushed
-  every candidate off-slide and produced very long boxes).
-- **Reading order**: elements are placed top-to-bottom, left-to-right instead of piling up in a corner.
-- **Layout fine grid is selectable**: 1/6 coarse, 1/8 normal, **1/10 fine (default)**, 1/12 ultra
-  (`LAYOUT_FINE_DIV`).
-- **Box-width policy is configurable**: max 0.60 of the page, floor 0.25, and a 0.6x narrowing retry
-  when nothing fits (`LAYOUT_BOX_MAX_RATIO` / `LAYOUT_BOX_FLOOR_RATIO` / `LAYOUT_BOX_NARROW_RATIO`).
-- **Fixed**: all pages used to share one occupancy list, so every candidate collided with originals
-  from other slides and translations piled up at the bottom; occupancy is now computed per slide.
-
-### 3. Fonts & styling
-
-- **New font / style panel**: font, size, text colour and highlight colour, shared by the Hybrid,
-  Vision and in-place replace modes.
-- **Default font follows the target language**: English -> SimHei, Chinese -> SimSun, Korean -> Malgun
-  Gothic; default size is 12 pt.
-- **New size strategy**: `fixed` (one size for everything, default) or `ratio` (original x 7/16 with
-  the configured size as a floor).
-- **Code entries only get their comments translated**; code (keywords, names, paths, commands,
-  symbols, indentation, numbers) is preserved character for character - signalled to the model with a
-  `code` flag.
-
-### 4. API compatibility
-
-- **Anthropic Claude (Messages API)** support: `x-api-key` + `anthropic-version` headers and the
-  `/v1/messages` endpoint, auto-detected alongside the OpenAI dialect (`AI_API_DIALECT` can force either).
-- **OpenAI official API** rule added (`/v1/chat/completions`, falling back to `/responses` on 404).
-- **Provider rules expanded to eight**: Mindlogic (campus gateway) / DeepSeek / Zhipu GLM / Alibaba
-  Qwen Bailian / Kimi (Moonshot) / OpenAI / Anthropic / universal fallback. Base URLs are recognised
-  and normalised automatically (e.g. `/v1/gateway` is appended when needed).
-- **Model list fetching and connection testing**, with provider-specific advice for 401 / 403 / 404 / 429.
-- **Fixed**: Hybrid mode is no longer forced into Vision mode by `VISION_MODE` in `.env` (choosing
-  "Hybrid" used to run pure vision).
-
-### 5. Installer & packaging
-
-- **New Windows installer** (`PPT_Translator_Setup_v1.2.0.exe`): no admin rights, per-user install
-  under `%LOCALAPPDATA%\Programs\PPT Translator`, Start-menu / desktop shortcuts, bundled uninstaller.
-- **Upgrading keeps your data**: `.env` (API key / settings), `cache/` (translation memory),
-  `reports/` (incl. history), `logs/`, `input/`, `output/`, `prompts/` are all preserved.
-- **Migrating from the portable ZIP**: the wizard's "import previous settings" step copies the API
-  key, translation memory and history in one go.
-- The portable ZIP is still published; neither build ships an API key (`.env` is a blank template).
-
-### 6. UI & usability
-
-- **Modern Windows 11 (Sun Valley) theme** with system / light / dark switching (`GUI_THEME`).
-- **History window**: review every run (time / files / result / mode / output path - open the output
-  folder, export CSV, delete) plus the translation memory (source / translation / model / time -
-  search, view, export, delete, clear). Keeps the last 200 runs by default (`HISTORY_KEEP`).
-- **Output name conflict check** before translating: overwrite / rename (add a number) / cancel.
-- **Inputs are archived** into `<input>/translated/` after a successful run so they are not re-read
-  next time (can be turned off).
-- New "open output folder" button; all new UI text is localised in Chinese / English / Korean.
-
-### 7. Stability & fixes
-
-- A corrupted translation-cache file is backed up and rebuilt automatically (the run re-translates
-  instead of failing).
-- Installer wizard: the "import previous settings" path box is now linked to its checkbox - you can
-  only type or browse after ticking it.
-- All four guides and the READMEs are updated for this release in all three languages.
-
-## 1. What Is This & What It Does
-
-In one line: it automates the annoying work of "reading text from images" and "copy-pasting text into a translator".
-
-- **Inputs:** `.pptx` / `.ppt` / `.pdf`, plus Word / Hangul documents `.docx` / `.doc` / `.hwpx` / `.hwp` (Excel and other spreadsheet files are skipped automatically — a deliberate whitelist design).
-- **Translation:** it prefers to read the **editable text** inside a PPT directly; for image-based slides or scanned PDFs it automatically switches to **vision-based extraction**.
-- **Documents keep their own format:** Word / Hangul documents skip the layout pipeline entirely — translations replace the original paragraphs in place, leaving tables, images, headers and footers untouched. **Output format matches the input format** (`.hwp` in, `.hwp` out; `.doc` in, `.doc` out). Legacy `.doc` / `.hwp` require Word / Hangul installed on this machine.
-- **Layout:** translations are placed near the original text (below → above → nearby blank space → a larger empty area of the page), avoiding overlap with the original, with font size auto-fitted so text stays readable.
-- **Proofreading:** after translation, the AI checks the result against the original and auto-fixes omissions / truncation / errors, then re-lays-out if needed.
-- **Large files:** context usage is tracked and batches are auto-compacted; decks over ~50 pages or a very large estimated token count are split into 2 parts, translated, then merged.
-
-The UI supports **简体中文 / English / 한국어**, and progress / status / error messages follow the selected language.
+- **Sample tutorial + interface tour + local demo**: try all built-in samples without an API key or Base URL, offline.
+- **Glossary**: groups, TSV import/export, candidate term extraction from input files.
+- **Advanced mode as a second page**: a 5-step wizard with rules, per-level fonts (Heading 1/2/3 and Body each with font, size, bold) and live preview; step 2 precomputes box positions in the background, step 5 finalizes terms and reuses those values.
+- **Documents**: Word (`.docx` / `.doc`) and Hangul (`.hwpx` / `.hwp`) are replaced in place, preserving formatting.
+- **Try one page + pre-run cost estimate**: see results with very few calls before translating everything.
+- **No console window**: source builds use `start_gui.vbs` / `start_gui.bat`; only the CLI build keeps a console.
 
 ---
 
-## 2. Three Small Concepts (for first-time users)
+## 2. Launch & installation
 
-### 2.1 What is an API Key?
+### Packaged build
 
-An API Key is a **credential string issued by your model provider** (usually a long string like `sk-...`). It tells the provider who is calling and which account to bill — think of it as the password to the model service.
+- Installer: run `PPT_Translator_Setup_*.exe`, then launch from Start menu / desktop.
+- Portable: unzip and double-click `PPT_Translator.exe`.
+- CLI: `PPT_Translator_CLI.exe` for batch / automation.
 
-- **Where to get it:** register on the provider's website, open the **API Keys** page, and create a new key.
-- **Important:** a key equals money. Do not screenshot it, share it, or commit it into public code. This tool stores your key only in the local `.env` file; the release build contains **no built-in keys**.
+The packaged GUI has no console. Upgrades keep `.env`, `cache/`, `reports/`, `logs/`, `input/`, `output/` and other personal data.
 
-### 2.2 What is a Base URL?
+### Source build (Windows + Python)
 
-The Base URL is the **gateway address of your model provider** — the entry point of its OpenAI-compatible API.
+- Recommended: double-click `start_gui.vbs` (fully hidden console).
+- Or `start_gui.bat` (now uses `pythonw`; no lingering black console).
+- Or run `python main.py --gui` in your own terminal (that terminal stays open by design).
+- If PySide6 is unavailable, the app falls back to the legacy Tkinter UI; set `GUI_BACKEND=qt|tk|auto` to force a backend.
 
-- Calling a model means sending an HTTP request to this URL that says "please translate this text".
-- Every provider has a different address, usually published in its API documentation, e.g.:
-  - Alibaba Cloud Bailian (Qwen): `https://dashscope.aliyuncs.com/compatible-mode/v1`
-  - DeepSeek: `https://api.deepseek.com` (or `https://api.deepseek.com/v1`)
-  - Zhipu AI (GLM): `https://open.bigmodel.cn/api/paas/v4`
-  - Kimi (Moonshot): `https://api.moonshot.cn/v1`
-  - School / enterprise gateways (e.g. Dongguk WISE / Mindlogic): follow the docs your school provides, usually something like `https://.../v1/gateway`.
-- The tool knows several providers: when it recognizes one, it auto-normalizes the URL to the canonical path (e.g. appends `/v1/gateway`) — you rarely need to fiddle with it.
+### Input formats & local requirements
 
-### 2.3 What is a Model / Model Name?
+| Input | Handling | Needs installed |
+|---|---|---|
+| `.pptx` | Hybrid (text first, auto vision when no editable text) / pure vision; optional in-place replace | PowerPoint for rendering, HoG and vision |
+| `.ppt` | Converted to `.pptx` via PowerPoint first | PowerPoint |
+| `.pdf` | Text layer written back per line; scans use vision; output `.pptx` | No Office; rendering uses built-in pypdfium2 |
+| `.docx` | Word in-place replace (no Word needed) | Nothing |
+| `.doc` | Converted by Word to `.docx`, processed, converted back | Word |
+| `.hwpx` | Hangul in-place replace (no Hangul needed) | Nothing |
+| `.hwp` | Converted by Hangul to `.hwpx`, processed, converted back | Hangul |
 
-The model name selects which "AI brain" to use, e.g. `qwen-plus`, `qwen-vl-plus`, `gemini-3.5-flash`.
-
-- **Text-only models:** good at translating words, but **cannot look at images**.
-- **Multimodal models** (names often contain `vl`, `vision`, or a family name like `qwen-vl*`, `gemini-*`): they can read text **and** understand text/layout inside images.
-- When to use which:
-  - Translating only "directly readable PPT text" → a text model is enough.
-  - Using **vision mode**, or letting the hybrid mode fall back to vision on image-based slides → you **must** pick a multimodal model, otherwise you will get `HTTP 400: Unexpected item type in content`.
-
-> Quick memory: **Base URL = provider's front door, API Key = the door key, Model name = which brain you want.**
-> All three are found in the provider console / docs; after filling them in, click **Get Models / Test Connection** to verify.
+`.xls` / `.xlsx` / `.wps` / `.txt` / `.csv` / `.md` / `.rtf` etc. are skipped with a log notice and do not abort the batch.
 
 ---
 
-## 3. Finding a Provider & Setting Up (beginner path)
+## 3. Interface map (five steps)
 
-1. **Pick a provider:** Alibaba Cloud Bailian (Qwen), DeepSeek, Zhipu, or Kimi are common choices; students may also use a university gateway (e.g. Dongguk WISE / Mindlogic) — check your school's docs for how to apply.
-2. **Register & enable:** go to the provider console → open **API Keys** → create a key and copy it.
-3. **Find the Base URL and model name:** open the provider's **API documentation**, search for "Base URL" / "OpenAI compatible" / "models", and copy the address and the model name you want.
-4. **Fill them into the tool:**
-   - Run `PPT_Translator.exe` → in the "Model" section fill in `Base URL` and `API Key`.
-   - Click **Get Models** to list available models (you can also type a name manually).
-   - If fetching fails, type the model name first and click **Test Connection**.
-5. **Choose the mode:** use **Hybrid** for normal PPTs; **Vision** for PDFs / scanned files; tick **Dry-run** if you first want to see how much would be translated.
+The top bar shows: **① pick task → ② pick folders → ③ engine & key → ④ check language/fonts → ⑤ start**.
 
----
+### Top bar
 
-## 4. Quick Start (five steps)
+- **Try a sample**: opens automatically on first launch; inside you can load samples or start the **Interface tour**.
+- **Advanced**: opens the second page — the 5-step wizard (rules, per-level fonts, pre-layout, terms).
+- **Glossary**: enable/disable a glossary group, manage groups, extract candidate terms.
+- **Theme**: Light / Dark.
+- **Language**: 中文 / English / 한국어.
 
-1. **Unzip** the release package anywhere (a path without spaces or special characters is recommended).
-2. **Double-click `PPT_Translator.exe`** (switch the UI language in the top-right corner).
-3. **Configure the model:** fill in `Base URL` + `API Key` + select a `Model` (see above).
-4. **Choose mode & options:**
-   - Processing mode: `Hybrid (text first, fall back to vision)` — recommended for PPT/PPTX;
-     `Vision` (required for PDFs); `Dry-run` (checks only, costs no tokens).
-   - Language direction: source languages `ko` (first) / `en` (second) → target `zh-CN` (changeable, e.g. Traditional Chinese).
-   - Optional toggles: `AI proofread` (on by default), `Replace text in place (move original to notes)`, `Force re-translate`, and a `Page range`.
-5. **Add files and start:** **drag & drop** PPT/PPTX/PDF files into the window (they are copied into the input folder automatically),
-   or click **Browse** next to the input directory to select a whole folder → click **Start**.
-   When finished, the **output folder opens automatically**; results are named `xxx_zh.pptx`.
+### Left: task, folders, model
 
-Tip: the number next to the progress bar is `done/total`. You can press **Stop** anytime; finished files are kept and partial outputs are cleaned up.
+**① Translation task** (one of three):
 
----
+- **Word / 한글 documents**: `.docx` / `.doc` / `.hwpx` / `.hwp`; in-place, no layout.
+- **PDF translation**: `.pdf`; text layer or scanned; outputs `.pptx`.
+- **PPT translation**: `.pptx` / `.ppt`; hybrid or pure vision.
 
-## 5. Features in Detail
+**② Target folders**: input (files to translate) and output (results); Browse / Open buttons. Unsupported files in the input folder are listed in the log. Dropping files into the window switches the task automatically.
 
-### 5.1 Two processing modes (Hybrid / Vision)
-- **Hybrid:** first tries to read the editable text inside the PPT; if slides are pure images or scanned content, it automatically falls back to vision.
-- **Vision:** each page is rendered to an image → a multimodal model identifies "which text needs translation, where it is, and roughly how large it is" → extracts & translates → lays out.
-- **PDF rule:** when the input folder contains PDFs, hybrid mode is blocked and vision mode is required (a safeguard — PDFs have no editable text).
-- **Text** (advanced): processes only directly readable text boxes; suitable when a deck is confirmed to be text-based.
+**③ Engine & model**:
 
-### 5.2 Originals untouched, translation placed nearby (default)
-Translations are added as new text boxes; the style is editable in the GUI "translation font" panel (font / size / color / highlight, shared by all modes):
-- Default font follows the target language (EN → SimHei, ZH → SimSun, KO → Malgun Gothic); default size is a unified **12 pt**;
-- Size policy `fixed` (default) / `ratio` (original × 7/16, floored); when text does not fit, the box grows first and only then shrinks;
-- Placement uses five candidates (right / left / below / above the original + the lowest-activity HoG blank block), drops crowded ones, then picks the nearest by coordinate norm in top-to-bottom, left-to-right order.
+- **Engine**: `LLM API (recommended)`, `Google web translation`, `MyMemory web translation`.
+- **Call the API for real**: checked = real model calls; unchecked = local test mode (offline, no API usage). Local test mode does not translate ordinary files; only the built-in local demo translates sample text.
+- **Provider / Get key**: built-in provider rules auto-detect and normalize Base URLs.
+- **Base URL / model name**; **Get models** fetches the list (vision models carry a `[V]` mark); **Test connection** checks the endpoint/key/model; **API key** is stored locally in `.env` (optionally remembered in `model_api/key_memory.json`).
 
-### 5.3 In-place replace (optional, Hybrid / Text modes)
-When enabled, the translation is **written back into the original text box** (keeping its original font size / color / layout), and the original text is saved into that slide's **notes (speaker notes)**. Useful when you want the Chinese text to simply replace the original in the same box. Tables are not supported yet — their text is kept as-is with a notice.
+**Processing mode (PPT task only)**:
 
-### 5.4 AI proofreading
-After translation, the AI checks each item against the original (omissions, truncation, garbled text, terminology, naturalness in the target language) and auto-fixes + re-lays-out on errors. Enabled by default; uncheck it in the UI if you want it faster.
+- **Hybrid (text first, auto vision when missing)**: editable text uses text mode; image-only slides switch to vision.
+- **Pure vision**: every page is rendered and read by a multimodal model (e.g. qwen-vl / gemini). Web engines cannot do vision.
 
-### 5.5 Context stats & auto-compaction
-The UI shows cumulative call counts and token usage; when a request would exceed the context budget, content is automatically split into smaller batches to avoid "exceeds context window" errors.
+**PDF task** also has **This PDF is a scan**: off = use the text layer; on = read every page as an image (needs a multimodal model).
 
-### 5.6 Automatic splitting of large files
-When the page count exceeds `SPLIT_MAX_PAGES` (default 50) or the estimated tokens exceed the limit, the file is split into 2 parts, translated separately, then merged into one complete PPTX (requires PowerPoint installed).
+**Word / Hangul task** also has:
+- Document font size: keep / fixed / ratio;
+- Translate images in the document: whether embedded images are also sent to a multimodal model.
 
-### 5.7 Languages & UI
-- Language direction: `SOURCE_LANG_1 / SOURCE_LANG_2 → TARGET_LANGUAGE` — freely configurable (e.g. KO/EN → zh-CN, Traditional Chinese, Japanese, etc.).
-- UI language: switch **中文 / English / 한국어** in the top-right corner; progress, status and error messages follow, no restart needed.
-- Model lists and context stats update with the gateway; **Save Settings** writes back to the `.env` file next to the program.
+### Right: language, style, layout, options
 
-### 5.8 Cache, re-translation & output
-- Translated items are cached locally (`cache/`) so re-processing does not re-bill you; tick **Force re-translate** to ignore the cache.
-- Output: `output/filename_zh.pptx`; reports in `reports/`; logs in `logs/`.
+- **④ Translation language**: first/second source languages and target language. Default Korean + English → Simplified Chinese; all are editable.
+- **Translation font & style**: font, size (pt), text color, color picker. Shared by all paths. Empty font = automatic by target language (Chinese → SimSun, English → SimHei, Korean → Malgun Gothic).
+- **Font size strategy**: `fixed` (default 12pt) / `ratio` (source size × 7/16 with a configured floor).
+- **Layout fineness (PPT only)**: 1/6 coarse, 1/8 standard, **1/10 fine (default)**, 1/12 extra fine. Finer blocks keep translations closer to the original.
+- **Options**:
+  - **Replace text in place (original to notes)**: PPT hybrid only; writes translations into the original text boxes and puts originals in slide notes; tables stay as-is.
+  - **Move originals into translated after success**: on by default; originals move to `<input>/translated/`.
+  - **Open output folder when done**: optional.
+- **Context stats (API calls)**, **Run log** (Clear log available).
 
-### 5.9 Word / Hangul documents (in-place, no layout)
+### Bottom action bar
 
-**Formats**
-
-- `.docx` (Word) and `.hwpx` (Hangul): rewritten directly in pure Python — **no office suite needed**.
-- `.doc` (legacy Word) and `.hwp` (legacy Hangul): binary legacy formats that need Word / Hangul installed. The tool converts them to `.docx` / `.hwpx`, edits them, then converts them back.
-
-**Output format matches the input:** `.doc` in, `.doc` out; `.hwp` in, `.hwp` out — never force-converted to PPTX or anything else. If the final conversion back fails, the file is kept in the intermediate format (`.docx` / `.hwpx`) and flagged as a warning in the report rather than reported as a success.
-
-**How it edits:** the document pipeline does **no layout work at all**. Translations replace the original paragraphs **in place** — position, numbering and styling stay where they were; table styles, images, headers, footers and formulas are untouched. The Hybrid / Vision switch does not apply to documents: their text always goes through the text pipeline.
-
-**Images inside documents:** by default each image gets one multimodal call to read the text in it, and the translation is inserted as a new paragraph after the image. To save time or API cost, uncheck "Also read text inside document images" in the **Word / Hangul documents** box (`.env`: `DOC_IMAGE_VISION=0`).
-
-**Font size:** PPT creates new text boxes, so a uniform size makes sense; documents are edited in place, where rewriting every size looks jarring — so the **original size is kept by default**. To unify it, pick **Fixed size** or **Original x 7/16** under *Document size* (`.env`: `DOC_FONT_SIZE_MODE=keep / fixed / ratio`). Font, colour and highlight still follow the global **translation font & style** settings.
-
-**Self-check:** the finished file is reopened to confirm the paragraph count, image count and that the translations actually landed; results go to `reports/`.
-
-**Known limits**
-
-- Legacy `.doc` / `.hwp` need Word / Hangul installed; without them that step fails with a clear message and other files are unaffected.
-- Text boxes, SmartArt and formulas are left alone.
-- Because nothing is re-laid-out, a much longer translation will stretch its paragraph — that is normal for in-place replacement.
+**Start**; **Try one page** (first file, densest page, prints a cost estimate; PPT/PDF only); **Stop**; **Save settings**;
+progress/status; **History**; **Open output folder**; **User guide** (opens this manual PDF).
 
 ---
 
-## 6. Troubleshooting (quick reference)
+## 4. First run: samples, interface tour, local demo
 
-| Symptom | Cause & fix |
+### Sample tutorial
+
+Top-bar "Try a sample" shows six cards:
+
+| Sample | Contents | Auto-set after loading |
+|---|---|---|
+| ① PPT hybrid | 3 Korean/English slides + a table | PPT / Hybrid |
+| ② PPT in-place | Same file | PPT / Hybrid + in-place |
+| ③ PPT pure vision | Image-only slides | PPT / Vision |
+| ④ PDF text layer | English text-layer PDF | PDF / not a scan |
+| ⑤ PDF scan | Two image-only pages | PDF / scan |
+| ⑥ Word document | Korean/English paragraphs + table | Word / Hangul documents |
+
+"Load sample" copies the file to `<input>/_tutorial/<sample>/` and sets task, mode, in-place/scan options.
+"Open output folder when done" is turned off so the guided spotlight walks you through **Start** and then **Open output folder**.
+
+### No API key / Base URL?
+
+When the app detects API engine + missing key / Base URL / model, it automatically enters **local demo mode**:
+
+- Unchecks "Call the API for real"; offline, no API usage.
+- Sample text translations come from `samples/demo_translations.json`.
+- Vision/scan samples use the built-in results and boxes in `samples/demo_vision.json`, so PPT pure vision and scanned PDF also work offline.
+- The log and top banner explain that local demo mode is active.
+
+> The local demo only covers built-in sample sentences. Other files in local test/demo mode use the source text as the "translation" to validate layout — they are not really translated. For real translation, fill Base URL / API key / model, then check "Call the API for real" again.
+
+### Interface tour (7 steps)
+
+The sample dialog's bottom **Interface tour** button dims the whole window and leaves a rounded spotlight cutout.
+The spotlight animates smoothly between targets; the callout card has an arrow, progress (1 / 7), Back / Next / Skip.
+It walks through: top tools → task → input/output folders → engine & model → language & fonts → Start → results.
+Theme colors follow Light / Dark.
+
+After loading a sample, single-step spotlights highlight **Start** and then **Open output folder**.
+
+---
+
+## 5. Models & API setup
+
+### Three concepts
+
+- **API key**: a secret from your model provider used to identify and bill calls.
+- **Base URL**: the provider's API endpoint; the app detects the provider from it and normalizes common paths.
+- **Model name**: the model to call, e.g. `qwen3.8-flash` (text) or `qwen3-vl-plus` (vision).
+
+### Recommended setup
+
+1. Engine → "LLM API (recommended)".
+2. Pick a provider you already use, or enter its official Base URL.
+3. "Get key" opens the provider console (or paste manually).
+4. Enter the API key → "Get models" → pick a model.
+5. "Test connection"; success → Save settings.
+6. For image slides / scanned PDFs / document images, choose a model with vision support.
+
+> **Do not use coding-plan endpoints**: many programming subscriptions (Zhipu, Kimi, etc.) forbid third-party tool calls and may reject or violate terms. Use pay-as-you-go API keys.
+
+### Engines
+
+- **LLM API**: full quality, glossary, vision, document images and context compaction.
+- **Google / MyMemory web translation**: no key needed; emergency use only. No vision, no scans, no document images, lower quality/terminology consistency. Pure vision and related options are disabled when selected.
+- **Local demo/test**: tutorial auto-demo; also via unchecking "Call the API for real" or ticking local demo in Advanced step 3. It does not translate ordinary files.
+
+### Providers & models
+
+- 47 built-in provider rules (Mindlogic, DeepSeek, Zhipu GLM, Alibaba DashScope, Kimi, OpenAI, Anthropic, plus many international and Korean providers). OpenAI-compatible and Claude Messages APIs supported; see `docs/PROVIDERS.md` for the list and official links.
+- `[V]` in the model list marks vision models; `AI_API_DIALECT` can force `auto / openai / anthropic`.
+- Failures show targeted advice for 401 / 403 / 404 / 429 / 413 / timeouts.
+
+---
+
+## 6. Translation, layout & output
+
+### Three paths
+
+- **PPT hybrid/text**: extract editable text boxes (including groups, SmartArt, chart titles/legends/axes, table cells) → translate → place near the original without covering it. Table cells are written back in place (no floating boxes).
+- **PPT / PDF vision**: render pages → multimodal model extracts text and positions → place translations around recognized positions/blank blocks. PPT needs PowerPoint; PDF uses built-in rendering.
+- **Word / Hangul**: paragraph-level in-place replacement; no layout/rendering; original fonts, images, tables, headers/footers are preserved. Paragraphs grow naturally when translations are longer.
+
+### Outputs
+
+- PPT / PDF: `<name>_zh.pptx` (PDF becomes a PPTX with page backgrounds).
+- Word / Hangul: same format as input (`.docx → .docx`, `.hwp → .hwp`, etc.).
+- Name conflicts: dialog lets you Overwrite / Rename (add a number) / Cancel; `OUTPUT_CONFLICT_POLICY` sets the default.
+- Also typically `<name>_zh_review.html` (review report) and `reports/processing_report.json` (results, warnings, cache and token stats).
+- Inputs stay unless "Move originals into translated" is enabled; then they move to `<input>/translated/`.
+
+### Fonts, size & color
+
+- Default font by target language: Chinese → SimSun, English → SimHei, Korean → Malgun Gothic; 12pt, bold.
+- Size strategy: fixed or source × 7/16 with floor.
+- Color/highlight configurable (`TRANSLATION_*`).
+- In-place keeps original size by default (`INPLACE_FONT_SIZE_MODE=keep`); documents keep original size by default (`DOC_FONT_SIZE_MODE=keep`).
+
+### Try one page & cost estimate
+
+- "Try one page" uses the first file, picks the page with the most text, prints an estimate of calls/tokens, then runs it.
+- PPT / PDF only; Word/Hangul disables the button.
+- CLI `--dry-run` checks configuration without API calls; `--mock` validates layout locally.
+
+### Cache & re-translation
+
+- Translation memory is keyed by source text, model, glossary hash, etc.; repeated content is not billed again.
+- CLI `--force` re-translates; cache hits appear in logs.
+- Changing glossary group changes the glossary hash and re-translates affected sentences.
+- Context stats show calls, input/output tokens, max prompt; batches are split automatically when over budget.
+
+---
+
+## 7. Glossary & candidate terms
+
+### Top-bar Glossary menu
+
+- No glossary / choose a group: writes the active group to `.env` `GLOSSARY_GROUP`.
+- Manage glossary: opens the DeepL-style two-column editor.
+- Extract candidate terms: finds repeated words/phrases in input files and writes `<output>/glossary_candidates.tsv` (no translation, no API).
+
+### Glossary dialog
+
+- Create groups, add/delete rows, edit source/target.
+- Import/export TSV (three columns: source, target, count; two-column files also accepted).
+- Saving validates empty translations etc.
+- Priority: personal/group terms over the built-in base; `glossary/` is not committed to Git.
+
+### Using terms
+
+- Matching terms are injected into prompts and included in cache keys; most reliable on LLM API and document text paths.
+- Web engines have limited glossary support; use the API engine for serious jobs.
+- Advanced step 5 can list terms found in the document, re-extract candidates, edit translations, update the glossary, then re-layout with precomputed boxes.
+- CLI: `--suggest-glossary`, `--term-min-count`, `--import-glossary`, `--glossary-group`; `.env`: `GLOSSARY_GROUP`, `GLOSSARY_SUGGEST=1`.
+
+---
+
+## 8. Advanced mode (second page, 5 steps)
+
+Top-bar "Advanced" opens a separate second page; "Back to main" returns. A vertical step bar is on the left and **only the current step is shown**; Next stays locked until the previous step is complete.
+
+1. **Read & extract**: choose a file (supported formats from the input folder), preview extracted elements, choose translation mode / PDF scan / in-place, and a preset glossary.
+2. **Style & pre-layout**: edit filter rules and per-level fonts in the foreground while box positions are precomputed in the background:
+   - Rules match top to bottom; actions: **Heading 1 / Heading 2 / Heading 3 / Skip / Body**;
+   - Fonts for **Heading 1 / Heading 2 / Heading 3 / Body** each have font, size and bold, with live preview;
+   - Load `.ttf` / `.ttc` / `.otf` fonts; import/export `advanced_profile.json`;
+   - Precompute progress appears at the top; **in-place, Word/Hangul documents, pure vision/scans** are clearly marked and skipped;
+   - Next is disabled while precomputing, but style editing remains available.
+3. **Pick model**: Base URL / API key / model; local demo option; "Get models".
+4. **Translate**: background run with live log; Next unlocks only after success.
+5. **Confirm terms & layout**: lists terms found in this document; "Extract candidate terms again" → fill translations → "Update glossary" → "Confirm terms and lay out with precomputed boxes". Final layout reuses step-2 box positions on PDF-text / PPT-text paths.
+
+**Scope**: per-level fonts/sizes mainly apply to new text boxes in PPT hybrid mode; PDF text lines auto-fit their font size; Word/Hangul keep original formatting; in-place and pure vision follow their own rules. Rules and heading tags apply to PPT/PDF text, speaker notes and Word document text; pure vision content is extracted live by the model.
+
+`.env`: `ADVANCED_MODE=1`, `ADVANCED_PROFILE=advanced_profile.json`; CLI: `--advanced`, `--advanced-profile`.
+
+---
+
+## 9. Reports, cache, history & settings
+
+- **Review report**: each successful output usually has `<name>_review.html`; `reports/processing_report.json` holds details/warnings. Check warnings such as "no translation boxes added".
+- **History**: bottom "History" shows runs (time, files, mode, status, output paths) and translation memory (search, export CSV, delete/clear); `HISTORY_KEEP` controls retention.
+- **Cache**: `cache/` keeps translation memory; corrupted caches are backed up and rebuilt with a log notice.
+- **Settings**: "Save settings" writes the current UI settings to `.env`; unsaved UI changes may revert next launch.
+- **Conflicts & archive**: conflict policy ask/rename/overwrite/skip; originals can be archived to `input/translated/`.
+- **Large files**: auto split/merge over page/context thresholds; PowerPoint-dependent paths warn if rendering fails.
+
+---
+
+## 10. Troubleshooting
+
+| Symptom | Cause / fix |
 |---|---|
-| Get models fails / 401 / 403 | Invalid / expired key or no permission: regenerate a key in the provider console and confirm the model is enabled. |
-| 404 Not Found | Wrong Base URL: use the official address from the docs; gateways usually need `.../v1/gateway` (the tool also tries to auto-complete it). |
-| SSL / network error / timeout | Domain unreachable or blocked by a proxy/firewall: open the Base URL in a browser first; for slow networks raise `AI_TIMEOUT_SEC` in `.env`. |
-| `HTTP 400: Unexpected item type in content` | The selected model **does not support images**: for vision mode / hybrid fallback use a multimodal model (`qwen-vl*`, `gemini-*`, etc.). |
-| "Folder contains PDF — vision mode required" | The input folder mixes PDFs: switch to **Vision** mode (safeguard design). |
-| Large-file split fails (PowerPoint Clipboard error) | Splitting needs PowerPoint locally: install/update Office and retry, or translate in segments with a page range. |
-| Translations pile up in a corner / look cramped | Increase `.env` `LAYOUT_NEAR_BLOCK_RADIUS` and `LAYOUT_MIN_BLOCK_RATIO` (e.g. 0.2), and set `LAYOUT_BLOCK_ORIGIN` to `top-right`. |
-| Wrong UI language | Change it in the top-right language dropdown — no restart needed. |
-| Word / Hangul document asks for Word / Hangul | Only legacy `.doc` / `.hwp` need the corresponding program installed to convert; `.docx` / `.hwpx` work without it. |
-| Document translation stretched the layout | Documents are replaced in place with no re-layout, so a longer translation naturally stretches its paragraph. Switch *Document size* back to **Keep original** to compare. |
-> Still stuck? Post the **error line from the status window** or the newest content of `logs/` to
-> **https://github.com/Sanshui258/PPT-Translator-Releases/issues**, including the mode, the Base URL (mask your key) and the page count.
+| Can I translate without an API key? | Built-in samples can: tutorial auto local demo, offline. Other files need API or web engines; local test does not really translate. |
+| 401 / 403 | Bad/expired key or no model permission: regenerate the key and confirm the model is enabled. |
+| 404 | Wrong Base URL: use the official address; the app attempts to normalize provider paths. |
+| 429 / timeout / SSL | Rate limit or network: lower `MAX_CONCURRENCY`, retry later, raise `AI_TIMEOUT_SEC`, check proxy/network. |
+| 413 request too large | Images are auto-scaled on 413; if still failing, compress or check provider limits. |
+| Vision/scan says an image model is required | Current model is text-only: switch to a `[V]` multimodal model (qwen-vl, gemini); web engines have no vision. |
+| "Folder contains PDFs, must use pure vision" | Legacy batch guard; current recommendation is to switch to the PDF task, which handles text-layer vs scan per file. |
+| Get models returns empty | Key may lack permission or the provider has no `/models`; type the model name manually and Test connection. |
+| PPT output fails/hangs | Rendering, HoG, vision and `.ppt` conversion need PowerPoint; make sure Office opens the file, close leftover POWERPNT processes. |
+| `.doc` / `.hwp` asks for Word / Hangul | Only legacy binary formats need local Word/Hangul for conversion; `.docx` / `.hwpx` do not. |
+| HWP/HWPX formulas not translated | Formulas (수식) are not in normal text runs; text, images/tables/paragraphs are replaced. |
+| Translations pile up in a corner | Increase `LAYOUT_NEAR_BLOCK_RADIUS` / `LAYOUT_MIN_BLOCK_RATIO`, set `LAYOUT_BLOCK_ORIGIN=top-right`, choose a finer layout level. |
+| A small window with a title bar appears | Old native tooltip quirk on Windows; current versions use an in-window tooltip. Restart with `start_gui.vbs` / `start_gui.bat`. |
+| Black console window appears | Use `start_gui.vbs` / `start_gui.bat`; packaged GUI has no console. A terminal you opened yourself stays. |
+| Switch Chinese/English/Korean | Top-right Language switches instantly and saves `GUI_LANG`. |
+| The manual mixes languages | The PDF contains Chinese, English and Korean parts; jump to the part you need. |
+| My original files disappeared | Successfully translated originals are moved to `input/translated/` by default; uncheck "Move originals..." or look there. |
+| History/cache problems | Cache is backed up/rebuilt on corruption; history is in `reports/history/` and can be exported/deleted. |
+
+If still stuck: post the **log error lines** (mask keys), latest `logs/` content, input format, page count and mode to Issues.
 
 ---
 
-## 7. Command-Line Version (optional, advanced)
+## 11. CLI & environment (advanced)
 
-The `PPT_Translator_CLI.exe` in the package supports headless batch processing:
+### Common commands
 
 ```text
-PPT_Translator_CLI.exe --file input\sample.pptx              # single file (hybrid by default)
-PPT_Translator_CLI.exe --mode vision --force                 # vision mode, ignore cache
-PPT_Translator_CLI.exe --mode hybrid --no-proofread          # disable AI proofreading
-PPT_Translator_CLI.exe --inplace-replace --file a.pptx       # in-place replace (originals to notes)
-PPT_Translator_CLI.exe --dry-run                             # check only, no API calls
+PPT_Translator_CLI.exe --file input\sample.pptx                 # single file
+PPT_Translator_CLI.exe --input-dir input --output-dir output    # batch
+PPT_Translator_CLI.exe --mode vision --force                    # vision, ignore cache
+PPT_Translator_CLI.exe --mode hybrid --no-proofread             # hybrid, no proofreading
+PPT_Translator_CLI.exe --inplace-replace --file a.pptx          # in-place replace
+PPT_Translator_CLI.exe --pages 1-3                              # pages 1-3 only
+PPT_Translator_CLI.exe --dry-run                                # check only, no API/writes
+PPT_Translator_CLI.exe --mock                                   # local test: source as translation
 ```
 
-Common flags: `--file`, `--input-dir`, `--output-dir`, `--pages 1-3`, `--mode auto|hybrid|text|vision`,
-`--force`, `--dry-run`, `--proofread/--no-proofread`, `--inplace-replace/--no-inplace-replace`. Run `--help` for details.
+Source builds: replace `PPT_Translator_CLI.exe` with `python main.py`. Other flags:
+`--file`, `--input-dir`, `--output-dir`, `--pages`, `--mode auto|hybrid|text|vision`, `--vision`, `--force`, `--dry-run`, `--mock`, `--proofread/--no-proofread`, `--inplace-replace/--no-inplace-replace`, `--on-conflict`, `--archive/--no-archive`, `--font`, `--font-size`, `--font-size-mode`, `--color`, `--highlight`, `--glossary-group`, `--suggest-glossary`, `--import-glossary`, `--advanced`, `--advanced-profile`. See `--help` for the full list.
+
+### Common `.env` keys
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AI_API_KEY` | empty | API key; never commit or share |
+| `AI_BASE_URL` | DashScope compatible URL | Provider endpoint |
+| `AI_MODEL` | `qwen3.8-flash` | Default text model; use multimodal for vision |
+| `MT_ENGINE` | `api` | `api` / `google` / `mymemory` |
+| `SOURCE_LANG_1/2` | `ko` / `en` | Source languages |
+| `TARGET_LANGUAGE` | `zh-CN` | Target language |
+| `PROCESSING_MODE` | `hybrid` | PPT hybrid / pure vision |
+| `PDF_MODE` | `auto` | `auto` / `text` / `vision` |
+| `INPLACE_REPLACE` | `0` | 1 = in-place replace |
+| `TRANSLATE_NOTES` | `0` | 1 = translate speaker notes (original kept, translation appended) |
+| `AI_PROOFREAD` | `0` | 1 = AI proofreading (off by default to save calls; CLI `--proofread`) |
+| `MAX_CONCURRENCY` | `4` | Model/HoG concurrency; PowerPoint COM rendering is serial |
+| `TRANSLATION_FONT` / `TRANSLATION_FONT_SIZE` / `TRANSLATION_FONT_SIZE_MODE` | auto / 12 / `fixed` | Translation font, size, strategy |
+| `INPLACE_FONT_SIZE_MODE` | `keep` | In-place size strategy |
+| `DOC_FONT_SIZE_MODE` | `keep` | Word/Hangul size strategy |
+| `GLOSSARY_GROUP` / `GLOSSARY_SUGGEST` | empty / `0` | Active group / write candidate TSV in batch |
+| `ADVANCED_MODE` / `ADVANCED_PROFILE` | `0` / `advanced_profile.json` | Advanced mode and profile |
+| `ARCHIVE_TRANSLATED` | `1` | Move originals to `input/translated/` |
+| `OUTPUT_CONFLICT_POLICY` | `ask` | `ask` / `rename` / `overwrite` / `cancel` |
+| `GUI_THEME` | `system` | `system` / `light` / `dark` |
+| `GUI_LANG` | `zh` | `zh` / `en` / `ko` |
+| `HISTORY_KEEP` | `200` | History run snapshots kept |
+
+More layout/context/prompt/vision settings are documented in `.env.example`.
 
 ---
 
-## 8. Privacy & License
+## 12. Privacy & license
 
-- **Privacy:** the program contains no built-in keys; your key is stored only in the local `.env`. The content of files you translate is sent to the model gateway you configure — check that provider's data policy yourself.
-- **License:** distributed for personal / non-commercial use (see `LICENSE`). Commercial use and abuse are prohibited; the author reserves the right to take action.
-- **Disclaimer:** AI translations may contain errors or omissions. Verify before publishing or using them formally.
+- **Privacy**: no built-in API key; keys/settings live locally in `.env` / `model_api/`. Text is sent to the provider or free web translator you choose; check their data policies. No telemetry is uploaded.
+- **Local data**: `cache/`, `reports/`, `logs/`, `input/`, `output/` are local. Delete `.env`, `model_api/`, `logs/`, `cache/` before sharing the program folder.
+- **License & disclaimer**: distributed for personal / non-commercial use (see `LICENSE`); commercial use and resale are prohibited. AI translations may contain errors/omissions; verify before publishing or formal use.
+- This project is a pure Vibecoding (AI-assisted improvisational development) product with limited engineering optimization and testing; use with judgment.
 
-> This project is a pure "Vibecoding" (AI-assisted improvisational development) artifact, not engineered or fully tested — use at your own discretion.
-> This is the first official release. Thank you for trying it — **feedback goes to Issues: https://github.com/Sanshui258/PPT-Translator-Releases/issues**
+> Feedback: **https://github.com/Sanshui258/PPT-Translator-Releases/issues**
